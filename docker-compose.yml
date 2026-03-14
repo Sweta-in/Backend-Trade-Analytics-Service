@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+
+  # --------------------------------------------------------
+  # PostgreSQL Database
+  # --------------------------------------------------------
+  postgres:
+    image: postgres:15-alpine
+    container_name: trade-postgres
+    environment:
+      POSTGRES_DB: tradedb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Auto-run schema on first startup
+      - ./src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tradedb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - trading-net
+
+  # --------------------------------------------------------
+  # Trade Analytics Platform Application
+  # --------------------------------------------------------
+  trade-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trade-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tradedb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      SPRING_SQL_INIT_MODE: never
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+UseContainerSupport"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - trading-net
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  trading-net:
+    driver: bridge
